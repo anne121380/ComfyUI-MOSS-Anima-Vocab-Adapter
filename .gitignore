@@ -1,0 +1,12 @@
+﻿# 词库数据走 Releases 分发，不进仓库
+data/*
+!data/FFDKJ-LICENSE.txt
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 本地数据库与历史副本
+*.sqlite
+_history/
+*.bak
