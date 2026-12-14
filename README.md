@@ -23,7 +23,7 @@
 |---|---|
 | ![分类浏览](assets/vocab_ui_category.png) | ![中文检索](assets/vocab_ui_search.png) |
 
-左：按语义分类浏览 —— 「人物」档下 830 条，角色词条带 Safe / R18 / 待分类标记
+左：按语义分类浏览 —— 分类树只放通用词（默认 post_count≥500），角色词与画家名只走搜索，R18 词带 🈲 且默认隐藏
 右：全量检索 —— 中文搜索命中英文 tag，点结果直接插入提示词芯片
 
 ## 安装（四步，顺序不能换）
@@ -70,7 +70,7 @@ ComfyUI-MOSS-Anima-Vocab-Adapter/
 启动日志出现下面这行即成功：
 
 ```
-[MOSS Anima vocabulary adapter] t163-20261111a 335677 tags; classified 136332 ...
+[MOSS Anima vocabulary adapter] t171-20261214a 335756 tags; browsable 53591; classified 30966 ...
 ```
 
 > 缺 `data/` 时插件会明确报错提示下载 Release，不会静默失败。
@@ -83,8 +83,43 @@ ComfyUI-MOSS-Anima-Vocab-Adapter/
 | **中文检索** | 简繁通用；空格/下划线归一化；中文命中即返回英文 tag |
 | **CHIP 模式** | 检索结果一键插入提示词 |
 | **两种检索方式** | `category` 按语义分类浏览 / `precise` 精确前缀匹配 |
-| **分级过滤** | Safe / R18 / 待分类，按来源与范围筛选 |
+| **黑名单式过滤** | 默认隐藏 R18（只排除命中敏感词法与来源标记的词），不再有「仅 Safe」白名单 |
 | **合并上游社区词表** | 自动合并上游 5 万条社区词表，去重并保留来源 |
+
+## 数据与口径
+
+词库不是「33.5 万条全部人工分好类」。面板和 README 都按下面三层口径报数，**分母不同，不要混着看**：
+
+| 口径 | 分母 | 分布 |
+|---|---|---|
+| 全库 | 335,756 | 可浏览已分类 **9.2%** · 动漫角色（仅搜索）**31.4%** · 画家/作品/元信息（仅搜索）**52.7%** · 待映射 **6.7%** |
+| 可浏览 | 53,591 | 已分类 **57.8%** · 待映射 **42.2%** |
+| 分类树实际展示（`post_count ≥ 500`） | 13,680 | 已分类 **84.2%** · 待映射 **15.8%** |
+
+怎么读这三行：
+
+- **角色与画家/作品/元信息不进分类浏览**，只保留搜索。搜 `blue_archive`、某个画师名照样能搜到（搜索始终扫全库 33.5 万条）。
+- **分类浏览有热度门槛**：默认只显示 `post_count ≥ 500` 且名字不超过 64 字符的词，过滤极低频废词和超长组合词；排序固定按 `post_count` 降序。
+- **待映射 2.26 万条**是通用词里还没归类的部分，其中前 3,000 条覆盖了 94.8% 的帖子量，正在按热度分批补齐。
+
+### 安全过滤是黑名单，不是白名单
+
+- 命中敏感词法或来源 `nsfw=1` 的词打 🈲 徽标，**默认隐藏**；
+- 未命中的词**不代表人工审核为安全**——它只是「没有被现有规则命中」；
+- 旧客户端发 `scope=safe` / `scope=pending` 会被自动折叠成 `all + hide_nsfw=true`，不会掉回 699 条白名单。
+
+### 输出时省 Token
+
+库内 tag 一律保留下划线（CHIP、索引、去重都用原始形式），只在**输出的 `text` 字段**做转换，默认开启：
+
+| 开关 | 默认 | 说明 |
+|---|---|---|
+| 下划线 → 空格 | 开 | 只替换左右都是字母/数字的下划线：`1girl`→`1girl`、`blue_archive`→`blue archive`；颜文字豁免 |
+| 括号转义 | 关 | 开启后 `mika_(blue_archive)` → `mika_\(blue_archive\)`，适配需要转义的编码器 |
+
+### 起手式（Starter）
+
+高频骨架词单列一级分类，排在「全部」之后，共 160 条，分四组：人数与主体 / 画质与美学 / 景别与构图 / 相机与身位。库里没有的 SD 风格常用词（`masterpiece`、`best_quality` 等）会合成虚拟词条，保证能检索、能插入。
 
 ## 接口
 
@@ -126,7 +161,7 @@ It registers **no nodes and no UI of its own**. It requires the upstream plugin 
 You should see in the startup log:
 
 ```
-[MOSS Anima vocabulary adapter] t163-20261111a 335677 tags; classified 136332 ...
+[MOSS Anima vocabulary adapter] t171-20261214a 335756 tags; browsable 53591; classified 30966 ...
 ```
 
 ## Features
@@ -134,7 +169,7 @@ You should see in the startup log:
 - 335,670 bundled tags, fully offline (no API calls)
 - Chinese ↔ English fuzzy search, space/underscore normalized
 - CHIP mode: insert results directly into the prompt
-- `category` / `precise` search; Safe / R18 / unclassified filters
+- `category` / `precise` search; blacklist filtering (R18 hidden by default, no Safe-only whitelist)
 - Merges the upstream 50k community vocabulary (deduplicated, provenance kept)
 
 ## License

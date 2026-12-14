@@ -1,9 +1,10 @@
 import { app } from '../../scripts/app.js';
-const BUILD='t166-20261111a',KEY='moss_anima_vocab_v2',KEY_OLD='moss_anima_vocab_v1',PAGE=20;
-const defaults={scope:'all',source:'all',mode:'category',cat:'all'};
+const BUILD='t171-20261214a',KEY='moss_anima_vocab_v2',KEY_OLD='moss_anima_vocab_v1',PAGE=20;
+const defaults={scope:'all',source:'all',mode:'category',cat:'all',hide_nsfw:true,underscore_to_space:true,escape_parentheses:false};
 const scopes=['all','safe','r18','pending'],sources=['all','ffdkj','existing_community'],modes=['auto','precision','category'];
 
 const TOP_CATEGORIES=[
+ {id:'starter',zh:'起手式',mains:['starter']},
  {id:'people',zh:'人物',mains:['people']},
  {id:'clothing',zh:'服装',mains:['clothing','accessories']},
  {id:'style',zh:'画风',mains:['style','camera']},
@@ -25,6 +26,12 @@ if(!scopes.includes(cfg.scope))cfg.scope='all';
 if(!sources.includes(cfg.source))cfg.source='all';
 if(!modes.includes(cfg.mode)||cfg.mode==='auto')cfg.mode='category';
 if(!['all',...TOP_CATEGORIES.map(c=>c.id)].includes(cfg.cat))cfg.cat='all';
+if(typeof cfg.hide_nsfw!=='boolean')cfg.hide_nsfw=true;
+if(typeof cfg.underscore_to_space!=='boolean')cfg.underscore_to_space=true;
+if(typeof cfg.escape_parentheses!=='boolean')cfg.escape_parentheses=false;
+// 旧配置迁移：以前选过「仅看 Safe」的，现在并入「隐藏 R18」；pending 已无意义。
+if(cfg.scope==='safe'){cfg.scope='all';cfg.hide_nsfw=true;}
+if(cfg.scope==='pending')cfg.scope='all';
 
 const originalFetch=window.fetch.bind(window);
 const routeMap={'/danbooru_anima/fuzzy_tags':'/moss_vocab/search','/danbooru_anima/local_tags':'/moss_vocab/search','/danbooru_anima/weilin_groups':'/moss_vocab/groups','/danbooru_anima/weilin_subgroups':'/moss_vocab/subgroups','/danbooru_anima/weilin_tags':'/moss_vocab/tags'};
@@ -65,14 +72,37 @@ function insertTag(root,node,tag){
  ta.dispatchEvent(new Event('input',{bubbles:true}));
  refreshChipMode(root);
 }
+
+// 分类下拉以前是写死的 7 项，后端加了「起手式」前端看不到。
+// 现在启动时拉一次 /moss_vocab/status，把后端多出来的顶层分类补进下拉。
+let catSyncDone=false;
+async function syncTopCategories(){
+ if(catSyncDone)return;catSyncDone=true;
+ try{
+  const d=await(await originalFetch('/moss_vocab/status')).json();
+  for(const m of (d.mains||[])){
+   if(!m||!m.id)continue;
+   if(!TOP_CATEGORIES.some(c=>c.id===m.id))TOP_CATEGORIES.push({id:m.id,zh:m.zh||m.id,mains:m.includes||[m.id]});
+  }
+  for(const sel of document.querySelectorAll('[data-moss-vocab] select[data-key="cat"]')){
+   const cur=sel.value;sel.replaceChildren();
+   const all=document.createElement('option');all.value='all';all.textContent='全部';sel.append(all);
+   for(const c of TOP_CATEGORIES){const o=document.createElement('option');o.value=c.id;o.textContent=c.zh;sel.append(o);}
+   sel.value=cur;
+  }
+ }catch(_){}
+}
+
 function rowEl(item,root,node){
  const tagName=item.tag||item.text||'';
  const cnName=item.cn||item.desc||'';
+ // 插入用后端给的 text（默认已把下划线换成空格），显示仍用原始 tag
+ const insertAs=item.text||tagName;
  const label=cnName?cnName+' ('+tagName+')':tagName;
  const row=document.createElement('div');row.textContent=label;
  row.style.cssText='padding:5px 10px;cursor:pointer;color:#ccc;font-size:13px;border-bottom:1px solid #16213e';
  row.onmouseover=()=>row.style.background='#0f3460';row.onmouseout=()=>row.style.background='transparent';
- row.onclick=ev=>{ev.preventDefault();ev.stopPropagation();insertTag(root,node,tagName);};
+ row.onclick=ev=>{ev.preventDefault();ev.stopPropagation();insertTag(root,node,insertAs);};
  return row;
 }
 function syncPager(root){
@@ -132,13 +162,13 @@ async function loadSubs(root,main){
  const names=[];
  for(const g of groups){
   try{
-   const u=new URL('/moss_vocab/subgroups',location.origin);u.searchParams.set('group_id',g);u.searchParams.set('scope',cfg.scope);u.searchParams.set('source',cfg.source);
+   const u=new URL('/moss_vocab/subgroups',location.origin);u.searchParams.set('group_id',g);u.searchParams.set('scope',cfg.scope);u.searchParams.set('source',cfg.source);u.searchParams.set('hide_nsfw',cfg.hide_nsfw!==false?'1':'0');
    const ss=await(await originalFetch(u.pathname+u.search)).json();
    for(const s of (ss||[]).slice(0,12)){
     names.push(s.name);
     addChip(chips,s.name,s.tag_count,()=>{
      const input=searchInputOf(root);if(input) input.value='';
-     requestSearch(root,root.__mossNode, {query:s.name,mode:'category',offset:0,page:1});
+     requestSearch(root,root.__mossNode, {query:'',mode:'category',offset:0,page:1,subgroup:s.id});
     });
    }
   }catch{/* ignore one group */}
@@ -159,7 +189,8 @@ function updateStatus(root,data,body,mode){
  }
  if(data.matched===false){status.textContent=(f?`已限定「${f.zh}」。`:'')+(data.message||'未识别分类');return;}
  const total=Number(data.total_available||0);const pages=pageCount(total);const page=Number(root.__mossPage?.page)||1;
- status.textContent=`${scope}${data.main_zh||data.main||''}${data.sub?' / '+data.sub:''} · 共 ${total} · 第 ${page}/${pages||0} 页（每页 ${PAGE}）`;
+ const subLabel=data.sub_zh||data.sub||'';
+ status.textContent=`${scope}${data.main_zh||data.main||''}${subLabel?' / '+subLabel:''} · 共 ${total} · 第 ${page}/${pages||0} 页（每页 ${PAGE}）`;
 }
 function renderList(root,node,tags){
  const list=acListOf(root);if(!list)return;
@@ -169,10 +200,11 @@ function renderList(root,node,tags){
  list.style.display='block';
  queueRelayout(root);
 }
-async function requestSearch(root,node,{query,mode,offset,page}){
+async function requestSearch(root,node,{query,mode,offset,page,subgroup}){
  const st=root.__mossPage;const serial=++st.serial;st.busy=true;syncPager(root);
  const f=filterOf(root);
- const body={query:query||'',mode,scope:cfg.scope,source:cfg.source,limit:PAGE,offset:offset||0};
+ const body={query:query||'',mode,scope:cfg.scope,source:cfg.source,hide_nsfw:cfg.hide_nsfw!==false,underscore_to_space:cfg.underscore_to_space!==false,escape_parentheses:cfg.escape_parentheses===true,limit:PAGE,offset:offset||0};
+ if(subgroup) body.subgroup=subgroup;
  if(f?.mains) body.mains=f.mains;
  try{
   const res=await originalFetch('/moss_vocab/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -180,7 +212,7 @@ async function requestSearch(root,node,{query,mode,offset,page}){
   const tags=data.tags||[];
   renderList(root,node,tags);
   const total=Number(data.total_available||data.total_ranked_estimate||0);
-  st.query=query||'';st.page=page||1;st.offset=offset||0;st.total=total;st.matched=data.matched!==false;st.mode=mode;st.main=data.main;
+  st.query=query||'';st.page=page||1;st.offset=offset||0;st.total=total;st.matched=data.matched!==false;st.mode=mode;st.main=data.main;st.subgroup=subgroup||'';
   updateStatus(root,data,body,mode);
   if((page||1)===1 && mode==='category' && data.matched) loadSubs(root,data.main);
   highlightCats(root);syncPager(root);queueRelayout(root);
@@ -190,17 +222,17 @@ async function requestSearch(root,node,{query,mode,offset,page}){
 }
 async function loadPage(root,node,page){
  const st=root.__mossPage;const f=filterOf(root);
- if(!st||(!st.query&&!f)||!st.mode)return;
+ if(!st||(!st.query&&!f&&!st.subgroup)||!st.mode)return;
  page=Math.max(1,Number(page)||1);
  const pages=pageCount(st.total);
  if(pages>0) page=Math.min(page,pages);
- await requestSearch(root,node,{query:st.query,mode:st.mode,offset:(page-1)*PAGE,page});
+ await requestSearch(root,node,{query:st.query,mode:st.mode,offset:(page-1)*PAGE,page,subgroup:st.subgroup});
 }
 function onSearchResult(root,node,body,data,mode){
  if(!root.__mossPage)root.__mossPage={query:'',offset:0,page:0,total:0,matched:false,serial:0,busy:false,mode:'precision'};
  const st=root.__mossPage;const q=String(body.query||'').trim();
  const f=filterOf(root);
- st.query=q;st.page=1;st.offset=0;st.mode=mode;
+ st.query=q;st.page=1;st.offset=0;st.mode=mode;if(q)st.subgroup='';
  st.total=Number(data.total_available||data.total_ranked_estimate||0);
  st.matched=data.matched!==false;st.main=data.main;st.serial++;st.busy=false;
  updateStatus(root,data,body,mode);
@@ -260,7 +292,7 @@ window.fetch=async function(resource,init){
   }
   if(!root) root=[...containers][0];
   mode=effectiveMode(q,root);
-  body={...body,scope:cfg.scope,source:cfg.source,mode};
+  body={...body,scope:cfg.scope,source:cfg.source,mode,hide_nsfw:cfg.hide_nsfw!==false};
   const f=filterOf(root);
   if(f?.mains) body.mains=f.mains;
   body.limit=Math.min(100,Math.max(1,Number(body.limit)||PAGE));
@@ -358,10 +390,11 @@ function mount(node,attempt=0){
  fitWidget(node,widget,root);if(root.querySelector('[data-moss-vocab]'))return;containers.add(root);root.__mossNode=node;root.__mossPage={query:'',offset:0,page:0,total:0,matched:false,serial:0,busy:false,mode:'precision'};
  const row=document.createElement('div');row.dataset.mossVocab=BUILD;row.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:5px;background:#173044;color:#ddd;font:11px sans-serif';
  const title=document.createElement('b');title.textContent='词库 '+BUILD;row.append(title);
- function select(key,items){const s=document.createElement('select');for(const[v,t]of items){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.value=cfg[key];s.onchange=()=>{cfg[key]=s.value;persist();for(const other of document.querySelectorAll('[data-moss-vocab] select[data-key="'+key+'"]'))other.value=s.value;};s.dataset.key=key;row.append(s);}
+ const SEL_CSS='background:#0b2233;color:#eaf6ff;border:1px solid #4fc3f7;border-radius:3px;padding:1px 3px;font:11px sans-serif';
+function select(key,items){const s=document.createElement('select');s.style.cssText=SEL_CSS;for(const[v,t]of items){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.value=cfg[key];s.onchange=()=>{cfg[key]=s.value;persist();for(const other of document.querySelectorAll('[data-moss-vocab] select[data-key="'+key+'"]'))other.value=s.value;};s.dataset.key=key;row.append(s);}
  select('mode',[['category','分类搜索'],['precision','精准搜索']]);
  const catSel=document.createElement('select');
- catSel.dataset.key='cat';
+ catSel.dataset.key='cat';catSel.style.cssText=SEL_CSS;
  for(const [v,t] of [['all','全部'],...TOP_CATEGORIES.map(c=>[c.id,c.zh])]){
   const o=document.createElement('option');o.value=v;o.textContent=t;catSel.append(o);
  }
@@ -372,7 +405,37 @@ function mount(node,attempt=0){
   applyCategory(root,node,catSel.value);
  };
  row.append(catSel);
- select('scope',[['all','范围：全部'],['safe','范围：仅Safe'],['r18','范围：R18（18🈲）'],['pending','范围：待分类']]);
+ syncTopCategories();
+ // 范围下拉：全库黑名单语义，和 MangaLayout 面板保持一致（不再有「仅 Safe」白名单）
+ const scopeSel=document.createElement('select');scopeSel.dataset.key='scope';scopeSel.style.cssText=SEL_CSS;
+ for(const [v,t] of [['hide','范围：隐藏 R18（默认）'],['show','范围：显示全部（含 R18）'],['only','范围：只看 R18']]){
+  const o=document.createElement('option');o.value=v;o.textContent=t;scopeSel.append(o);
+ }
+ scopeSel.value=cfg.scope==='r18'?'only':(cfg.hide_nsfw===false?'show':'hide');
+ scopeSel.onchange=()=>{
+  const v=scopeSel.value;
+  cfg.scope=v==='only'?'r18':'all';
+  cfg.hide_nsfw=v!=='show';
+  persist();
+  for(const other of document.querySelectorAll('[data-moss-vocab] select[data-key="scope"]')) other.value=v;
+  const st=root.__mossPage;
+  if(st&&st.mode&&(st.query||filterOf(root))) loadPage(root,node,st.page||1);
+ };
+ row.append(scopeSel);
+ const mkToggle=(label,key)=>{
+  const wrap=document.createElement('label');wrap.style.cssText='display:inline-flex;align-items:center;gap:3px;color:#eaf6ff;cursor:pointer';
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=cfg[key]!==false&&cfg[key]!==undefined?cfg[key]:false;
+  cb.checked=!!cfg[key];cb.style.cssText='margin:0';
+  cb.onchange=()=>{
+   cfg[key]=cb.checked;persist();
+   for(const other of document.querySelectorAll('[data-moss-vocab] input[data-key="'+key+'"]')) other.checked=cb.checked;
+   const st=root.__mossPage;if(st&&st.mode&&(st.query||filterOf(root))) loadPage(root,node,st.page||1);
+  };
+  cb.dataset.key=key;
+  wrap.append(cb,document.createTextNode(label));row.append(wrap);
+ };
+ mkToggle('下划线→空格','underscore_to_space');
+ mkToggle('括号转义','escape_parentheses');
  select('source',[['all','广词库+既有通用'],['ffdkj','ffdkj 335K 中英'],['existing_community','既有50K通用（非桌面私人集）']]);
  const rand=document.createElement('button');rand.textContent='随机词';rand.onclick=async()=>{
   const u=new URL('/moss_vocab/random',location.origin);
