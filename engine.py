@@ -32,18 +32,37 @@ STARTER_META={
 
 # 人物分类的核心词：身份/职业、种族、体型。
 # 词法启发式会把 maid 当服装、knight 里的 "night" 当场景，所以这张表优先于启发式。
-IDENTITY={}
-for _t in """maid nurse nun soldier teacher idol waitress chef doctor police officer detective
+# 人工词表：身份/职业、物种（种族）、整体身形（体型）。
+# 边界：局部器官特征（耳朵/尾巴/翅膀/角）留在「外貌」，不在这里。
+IDENTITY_LIST={
+ '身份/职业':"""maid nurse nun soldier teacher idol waitress chef doctor police officer detective
 secretary office_lady miko witch wizard knight samurai ninja pirate monk priest priestess
-emperor empress princess prince student classmates""".split():
- IDENTITY[_t]='身份/职业'
-for _t in """elf dark_elf dwarf orc goblin ogre oni tengu kitsune nekomata angel fallen_angel seraph
-demon demon_girl vampire werewolf wolf_girl fox_girl dragon dragon_girl monster_girl slime_girl plant_girl
-spider_girl arachne lamia harpy mermaid merman centaur minotaur satyr fairy valkyrie alien cyborg android
-robot mecha doll puppet skeleton zombie ghost mummy chimera spirit""".split():
- IDENTITY[_t]='种族'
-for _t in """chibi muscular fat skinny plump petite curvy wide_hips tall_female mature_female old giant""".split():
- IDENTITY[_t]='体型'
+emperor empress princess prince student classmates""".split(),
+ '种族':"""cat_girl fox_girl wolf_girl dog_girl horse_girl cow_girl sheep_girl deer_girl mouse_girl
+tiger_girl lion_girl bear_girl panda_girl raccoon_girl squirrel_girl hamster_girl goat_girl pig_girl
+snake_girl shark_girl whale_girl jellyfish_girl crab_girl bee_girl moth_girl butterfly_girl spider_girl
+scorpion_girl frog_girl turtle_girl penguin_girl owl_girl crow_girl swan_girl phoenix_girl unicorn_girl
+pegasus_girl dragon_girl demon_girl monster_girl monster_boy slime_girl ghost_girl bird_girl plant_girl
+bunny_girl lizard_girl octopus_girl insect_girl oni_girl kitsune_girl tanuki_girl cat_boy fox_boy
+wolf_boy bunny_boy dragon_boy demon_boy slime_boy
+elf dark_elf high_elf wood_elf half_elf dwarf orc half_orc goblin hobgoblin ogre giantess giant
+fairy pixie angel fallen_angel archangel seraph demon devil succubus incubus vampire dhampir werewolf
+mermaid merman centaur harpy lamia arachne minotaur satyr dryad nymph valkyrie youkai yokai kitsune
+nekomata tengu kappa oni yuki_onna jiangshi ghost zombie skeleton mummy lich ghoul wraith
+slime golem dragon kemono furry anthro beastman demihuman chimera homunculus spirit
+robot android cyborg mecha mecha_musume gynoid alien automaton living_doll doll puppet""".split(),
+ '体型':"""chibi muscular muscular_female muscular_male abs toned athletic fit curvy voluptuous
+wide_hips thick_thighs long_legs narrow_waist broad_shoulders height_difference size_difference
+mature_female mature_male old young elderly aged
+slender slim thin petite plump chubby fat overweight stocky lithe burly brawny lean wiry heavyset
+tall short tall_female short_female tall_male short_male super_deformed tall_woman
+wide_shoulders narrow_shoulders broad_back narrow_hips long_torso short_torso thick_arms muscular_arms
+athletic_female fit_female""".split(),
+}
+IDENTITY={}
+for _sub,_tags in IDENTITY_LIST.items():
+ for _t in _tags:
+  IDENTITY.setdefault(re.sub(r'[\s_]+','_',_t.strip().lower()),_sub)
 
 # 颜文字：符号特征 + 常见清单，命中即归到「表情 / 颜文字」，输出时豁免下划线转换。
 KAOMOJI_LIST=set('''^_^ >_< o_o O_O ;_; @_@ x_x X_X =_= -_- ^o^ ^w^ u_u *_* >_o o3o uwu owo orz -w- >.< ;w; :d :D :p :P :o :O :3 :| :/ :\\ :q :Q :T :t :< :> =w= xd XD'''.split())
@@ -184,6 +203,12 @@ class Catalog:
    if t not in self.rows:
     self.rows[t]={'tag':t,'cn':'','category':0,'count':0,'sources':['starter'],
                   'status':'safe','basis':'curated starter vocabulary'}
+  # 人工身份/种族/体型词表里，库里没有的也补一条（bunny_girl / slender 这类常用词），
+  # 否则分组永远补不满。合成词 count=0，靠 is_curated 绕过热度门槛。
+  for t,sub in IDENTITY.items():
+   if t not in self.rows:
+    self.rows[t]={'tag':t,'cn':'','category':0,'count':0,'sources':['curated_identity'],
+                  'status':'safe','basis':'curated identity vocabulary'}
   self.names=sorted(self.rows)
   for name,r in self.rows.items():
    r.setdefault('status','pending');r.setdefault('basis','unreviewed');r.setdefault('sources',['fixture']);r.setdefault('count',0);r.setdefault('cn','');r.setdefault('category',0)
@@ -200,6 +225,7 @@ class Catalog:
     r['browse']=True;r['is_kaomoji']=True
    elif name in IDENTITY:
     main,sub,prov='people',IDENTITY[name],'curated identity vocabulary'
+    r['is_curated']=True
     # 人工词表里的中性描述词（muscular / curvy / mature_female / elf …）常被上游打上
     # nsfw=1，导致默认被黑名单隐藏。这里只对明确不带成人词法的词放行。
     if not ADULT.search(name) and not YOUTH.search(name):
@@ -325,7 +351,7 @@ class Catalog:
 
  def browse_ok(self,r):
   """分类浏览门槛：热度 + 名字长度，过滤超长长尾组合词。搜索不走这里。"""
-  if r.get('is_starter') or r.get('is_kaomoji'):return True
+  if r.get('is_starter') or r.get('is_kaomoji') or r.get('is_curated'):return True
   if r['count']<self.min_count:return False
   return len(r['tag'])<=MAX_TAG_LEN
  def public(self,r,extra=None,fmt=None):
