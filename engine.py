@@ -99,7 +99,6 @@ MAIN_META={
  'accessories':{'zh':'配饰/物件','en':['accessories','objects','props','equipment','weapon'],'cn':['配饰','物件','道具','武器','饰品']},
  'action':{'zh':'动作/姿势','en':['action','pose','poses','gesture','posture'],'cn':['动作','姿势','姿态','手势']},
  'expression':{'zh':'表情/情绪','en':['expression','emotion','face'],'cn':['表情','情绪','神情']},
- 'gaze':{'zh':'视线/朝向','en':['gaze','looking','orientation'],'cn':['视线','朝向','看向']},
  'camera':{'zh':'镜头/构图','en':['camera','composition','angle','shot'],'cn':['镜头','构图','视角','景别']},
  'scene':{'zh':'场景/背景','en':['scene','background','scenery','setting','location'],'cn':['场景','背景','地点','环境']},
  'light':{'zh':'光线/天气/氛围','en':['light','lighting','weather','atmosphere'],'cn':['光线','天气','氛围','光影']},
@@ -326,11 +325,9 @@ class Catalog:
   self.rows[name]={'tag':name,'cn':r.get('cn_name','')or'','category':cat,'count':count,'sources':[src],'status':status,'basis':basis}
  def classify(self,name,r):
   # Danbooru type first for people/characters only when no better clothing/action mapping.
-  if name in GAZE_TAGS:return 'gaze','视线','curated gaze list'
   slot=self.mexes.get(name)
   if slot and slot in SLOT_MAP:
    main,sub=SLOT_MAP[slot]
-   if slot=='pose:camera' and name in GAZE_TAGS:return 'gaze','视线','mexes pose:camera + gaze list'
    return main,sub,'mexes approved '+slot
   # Anima local groups as secondary provenance, only for tags that exist in current catalog.
   for g in self.anima_groups.get(name,[]):
@@ -388,6 +385,7 @@ class Catalog:
   return out
  def resolve_category_query(self,q):
   raw=str(q or '').strip();q=norm(raw);ql=raw.lower().strip()
+  if q in ('gaze','looking','orientation') or raw in ('视线','朝向','看向'):return 'starter','camera','legacy_gaze_alias'
   if not q and not ql:return None,None,'empty'
   # Exact main id
   if q in MAIN_META:return q,None,'main_id'
@@ -406,17 +404,6 @@ class Catalog:
    for a in [meta['zh'],*meta['cn']]:
     if ql and (ql in a or a in raw):return mid,None,'main_partial'
   return None,None,'unknown'
- def diversify(self,rows,limit,offset):
-  # Round-robin by subcategory so clothing is not all dresses.
-  buckets=collections.OrderedDict()
-  for r in rows:
-   buckets.setdefault(r['sub'],[]).append(r)
-  keys=list(buckets)
-  ordered=[];i=0
-  while any(buckets.values()):
-   key=keys[i%len(keys)];i+=1
-   if buckets[key]:ordered.append(buckets[key].pop(0))
-  return ordered[offset:offset+limit]
  def normalize_mains(self,mains):
   if not mains:return None
   if isinstance(mains,str):mains=[mains]
@@ -459,8 +446,9 @@ class Catalog:
    if not main and mains and not str(q or '').strip():
     rows=[]
     for mid in mains:
-     rows.extend(r for r in self.main_index[mid] if self.allowed(r,scope,source,hide_nsfw))
-    page=self.diversify(rows,limit,offset)
+     rows.extend(r for r in self.main_index[mid] if r['browse'] and self.browse_ok(r) and self.allowed(r,scope,source,hide_nsfw))
+    rows.sort(key=lambda r:(-r['count'],r['tag']))
+    page=rows[offset:offset+limit]
     has_more=(offset+len(page))<len(rows)
     top_zh=next((TOP_GROUPS[k][0] for k,v in TOP_GROUPS.items() if v[1]==mains or set(v[1])==set(mains)), None)
     answer={'success':True,'mode':'category','matched':True,'match_basis':'mains_filter','main':mains[0],'main_zh':top_zh or MAIN_META.get(mains[0],{}).get('zh',mains[0]),'sub':None,
@@ -506,8 +494,9 @@ class Catalog:
    if mains and main not in mains:
     answer={'success':True,'mode':'category','matched':False,'reason':'outside_filter','message':'该分类不在当前限定范围内。','tags':[],'version':self.version,'mains':mains}
     self.cache[key]=answer;return answer
-   rows=[r for r in (self.sub_index[(main,sub)] if sub else self.main_index[main]) if self.allowed(r,scope,source,hide_nsfw) and in_mains(r)]
-   page=self.diversify(rows,limit,offset)
+   rows=[r for r in (self.sub_index[(main,sub)] if sub else self.main_index[main]) if r['browse'] and self.browse_ok(r) and self.allowed(r,scope,source,hide_nsfw) and in_mains(r)]
+   rows.sort(key=lambda r:(-r['count'],r['tag']))
+   page=rows[offset:offset+limit]
    has_more=(offset+len(page))<len(rows)
    answer={'success':True,'mode':'category','matched':True,'match_basis':how,'main':main,'main_zh':MAIN_META[main]['zh'],'sub':sub,
            'total_available':len(rows),'offset':offset,'limit':limit,'has_more':has_more,'tags':[self.public(r,fmt=fmt) for r in page],'version':self.version,
@@ -574,6 +563,6 @@ class Catalog:
   page=rs[offset:offset+limit]
   return [{'id':r['tag'],'text':r['tag'],'desc':' · '.join(x for x in (BADGE.get(r['status'],''),r['cn'],r['sub']) if x),'status':r['status'],'semantic_main':r['main'],'semantic_sub':r['sub'],'nsfw':r['status'] in ('r18','blocked'),'text':format_tag_text(r['tag'],bool(r.get('is_kaomoji')),fmt.get('underscore_to_space',True),fmt.get('escape_parentheses',False)),'is_kaomoji':bool(r.get('is_kaomoji')),'post_count':r['count']} for r in page]
  def random_api(self,scope='all',source='all',rng=None,main=None,hide_nsfw=True,fmt=None):
-  if main and main in self.main_index:rs=[r for r in self.main_index[main] if self.allowed(r,scope,source,hide_nsfw)]
-  else:rs=[r for r in self.rows.values() if self.allowed(r,scope,source,hide_nsfw)]
+  if main and main in self.main_index:rs=[r for r in self.main_index[main] if r['browse'] and self.browse_ok(r) and self.allowed(r,scope,source,hide_nsfw)]
+  else:rs=[r for r in self.rows.values() if r['browse'] and self.browse_ok(r) and self.allowed(r,scope,source,hide_nsfw)]
   return self.public((rng or random).choice(rs),fmt=fmt) if rs else None
