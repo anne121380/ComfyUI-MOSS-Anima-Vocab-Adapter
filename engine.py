@@ -38,26 +38,22 @@ IDENTITY_LIST={
  '身份/职业':"""maid nurse nun soldier teacher idol waitress chef doctor police officer detective
 secretary office_lady miko witch wizard knight samurai ninja pirate monk priest priestess
 emperor empress princess prince student classmates""".split(),
+ # 只收词库里真实存在的词（不再造词凑数）；doll 是道具词，已移出。
  '种族':"""cat_girl fox_girl wolf_girl dog_girl horse_girl cow_girl sheep_girl deer_girl mouse_girl
 tiger_girl lion_girl bear_girl panda_girl raccoon_girl squirrel_girl hamster_girl goat_girl pig_girl
 snake_girl shark_girl whale_girl jellyfish_girl crab_girl bee_girl moth_girl butterfly_girl spider_girl
 scorpion_girl frog_girl turtle_girl penguin_girl owl_girl crow_girl swan_girl phoenix_girl unicorn_girl
-pegasus_girl dragon_girl demon_girl monster_girl monster_boy slime_girl ghost_girl bird_girl plant_girl
-bunny_girl lizard_girl octopus_girl insect_girl oni_girl kitsune_girl tanuki_girl cat_boy fox_boy
-wolf_boy bunny_boy dragon_boy demon_boy slime_boy
-elf dark_elf high_elf wood_elf half_elf dwarf orc half_orc goblin hobgoblin ogre giantess giant
-fairy pixie angel fallen_angel archangel seraph demon devil succubus incubus vampire dhampir werewolf
-mermaid merman centaur harpy lamia arachne minotaur satyr dryad nymph valkyrie youkai yokai kitsune
-nekomata tengu kappa oni yuki_onna jiangshi ghost zombie skeleton mummy lich ghoul wraith
-slime golem dragon kemono furry anthro beastman demihuman chimera homunculus spirit
-robot android cyborg mecha mecha_musume gynoid alien automaton living_doll doll puppet""".split(),
- '体型':"""chibi muscular muscular_female muscular_male abs toned athletic fit curvy voluptuous
-wide_hips thick_thighs long_legs narrow_waist broad_shoulders height_difference size_difference
-mature_female mature_male old young elderly aged
-slender slim thin petite plump chubby fat overweight stocky lithe burly brawny lean wiry heavyset
-tall short tall_female short_female tall_male short_male super_deformed tall_woman
-wide_shoulders narrow_shoulders broad_back narrow_hips long_torso short_torso thick_arms muscular_arms
-athletic_female fit_female""".split(),
+dragon_girl demon_girl monster_girl monster_boy slime_girl ghost_girl bird_girl plant_girl
+rabbit_girl rabbit_boy
+elf dark_elf high_elf dwarf orc goblin ogre giantess giant fairy angel fallen_angel seraph demon
+vampire werewolf mermaid merman centaur harpy lamia arachne minotaur satyr dryad nymph valkyrie
+kitsune nekomata tengu kappa oni tanuki bakeneko yuki_onna jiangshi ghost zombie skeleton mummy lich
+ghoul golem dragon furry chimera spirit
+robot android cyborg mecha mecha_musume alien living_doll puppet marionette""".split(),
+ '体型':"""chibi muscular muscular_female muscular_male abs toned curvy wide_hips thick_thighs
+long_legs narrow_waist broad_shoulders height_difference size_difference mature_female mature_male old
+petite plump fat skinny tall_female tall_male short_male thick_arms muscular_arms long_torso
+slender slim chubby athletic voluptuous hourglass_figure""".split(),
 }
 IDENTITY={}
 for _sub,_tags in IDENTITY_LIST.items():
@@ -71,6 +67,21 @@ KAOMOJI_RE=re.compile(r'^[\^\>\<;:@=xXoO0_\-\|/\\(\)\[\]\.\?]{2,}$')
 # 分类浏览默认门槛：过滤极低频废词与超长组合词（搜索不受影响）。
 MIN_BROWSE_COUNT=500
 MAX_TAG_LEN=64
+
+# 道具/玩偶类：doll 在 Danbooru 里多数指「抱着的玩偶」，不是种族，归到物件。
+OBJECTS={'doll':'手持物','stuffed_toy':'手持物','plushie':'手持物','pillow':'手持物'}
+
+# 子分组合并：上游 taxonomy 把不少词塞进 1~11 条的空壳子分组（手套里甚至混进了
+# body_horror、string_of_fate 这类完全无关的词），这里把空壳并进语义最近的兄弟组。
+SUB_MERGE={
+ ('hair','发质相关'):'发型发色',('hair','发型'):'发型发色',
+ ('clothing','手套'):'服装点缀',
+ ('expression','词汇表情启发'):'表情',
+ ('camera','词汇构图启发'):'构图',
+ ('scene','背景'):'场景',
+ ('light','光线'):'氛围天气',
+ ('style','图案'):'画风',('style','美学风格'):'画风',
+}
 
 # User-facing 12 semantic mains. R18 is NOT a semantic partition.
 MAIN_ORDER=['starter','people','appearance','hair','clothing','accessories','action','expression','gaze','camera','scene','light','style']
@@ -223,6 +234,9 @@ class Catalog:
    elif is_kaomoji(name):
     main,sub,prov='expression','颜文字','kaomoji symbol pattern'
     r['browse']=True;r['is_kaomoji']=True
+   elif name in OBJECTS:
+    main,sub,prov='accessories',OBJECTS[name],'curated object vocabulary'
+    r['browse']=True
    elif name in IDENTITY:
     main,sub,prov='people',IDENTITY[name],'curated identity vocabulary'
     r['is_curated']=True;r['browse']=True
@@ -233,6 +247,8 @@ class Catalog:
    elif r['category']==4:
     # 10.4 万动漫角色：语义仍属 people，但默认不进分类浏览，只保留搜索。
     r['browse']=False;r['browse_reason']='character'
+   _m=SUB_MERGE.get((main,sub))
+   if _m:sub=_m
    r['main']=main;r['sub']=sub;r['taxonomy_basis']=prov
    r['_terms']=tuple(norm(x)for x in re.split('[,，;；]',r['cn'])if x.strip())
    # Keep legacy group field for old drawer compatibility, but never make R18 a semantic group.
