@@ -37,10 +37,12 @@ for _t in """maid nurse nun soldier teacher idol waitress chef doctor police off
 secretary office_lady miko witch wizard knight samurai ninja pirate monk priest priestess
 emperor empress princess prince student classmates""".split():
  IDENTITY[_t]='身份/职业'
-for _t in """elf dwarf orc angel demon devil vampire ghost zombie cyborg android robot kitsune
-nekomimi kemonomimi mermaid werewolf slime dragon half-elf""".split():
+for _t in """elf dark_elf dwarf orc goblin ogre oni tengu kitsune nekomata angel fallen_angel seraph
+demon demon_girl vampire werewolf wolf_girl fox_girl dragon dragon_girl monster_girl slime_girl plant_girl
+spider_girl arachne lamia harpy mermaid merman centaur minotaur satyr fairy valkyrie alien cyborg android
+robot mecha doll puppet skeleton zombie ghost mummy chimera spirit""".split():
  IDENTITY[_t]='种族'
-for _t in """chibi muscular tall short chubby slim fat older aged elderly mature""".split():
+for _t in """chibi muscular fat skinny plump petite curvy wide_hips tall_female mature_female old giant""".split():
  IDENTITY[_t]='体型'
 
 # 颜文字：符号特征 + 常见清单，命中即归到「表情 / 颜文字」，输出时豁免下划线转换。
@@ -198,6 +200,10 @@ class Catalog:
     r['browse']=True;r['is_kaomoji']=True
    elif name in IDENTITY:
     main,sub,prov='people',IDENTITY[name],'curated identity vocabulary'
+    # 人工词表里的中性描述词（muscular / curvy / mature_female / elf …）常被上游打上
+    # nsfw=1，导致默认被黑名单隐藏。这里只对明确不带成人词法的词放行。
+    if not ADULT.search(name) and not YOUTH.search(name):
+     r['status']='safe';r['basis']='curated identity vocabulary'
    elif r['category']==4:
     # 10.4 万动漫角色：语义仍属 people，但默认不进分类浏览，只保留搜索。
     r['browse']=False;r['browse_reason']='character'
