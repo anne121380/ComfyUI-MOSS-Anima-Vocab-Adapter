@@ -26,7 +26,7 @@ STARTER_META={
  'count':{'zh':'人数与主体','tags':'''1girl 1boy 1other 2girls 2boys 2others 3girls 3boys 3+girls 4girls 4boys 4+girls 5girls 5+girls 6+girls 6+boys multiple_girls multiple_boys multiple_others solo solo_focus solo_girl duo trio quartet group crowd ensemble couple male_female female_only male_only multiple_views character_focus group_of_people classmate_focus family friends'''.split()},
  'quality':{'zh':'画质与美学','tags':'''masterpiece best_quality very_aesthetic newest amazing_quality absurdres highres detailed ultra_detailed extremely_detailed highly_detailed high_quality high_resolution very_high_resolution intricate_details sharp_focus beautiful gorgeous stunning 8k 4k 2k official_art illustration cell_shading flat_color monochrome greyscale watercolor oil_painting pixel_art 3d realistic photorealistic anime_style semi-realistic aesthetic vibrant_colors pastel_colors muted_colors high_contrast cinematic_lighting dramatic_lighting soft_lighting award_winning trending_on_artstation trending_on_pixiv'''.split()},
  'framing':{'zh':'景别与构图','tags':'''close-up extreme_close-up portrait upper_body upper_body_only bust_shot cowboy_shot half_body medium_shot knee_up thigh_up waist_up full_body wide_shot very_wide_shot extreme_wide_shot lower_body head_out_of_frame feet_out_of_frame hands_out_of_frame full_page panel_border split_screen multiple_panels comic 4koma letterboxed border perspective vanishing_point foreshortening rule_of_thirds symmetry centered cropped out_of_frame scenery_focus background_focus foreground_focus'''.split()},
- 'camera':{'zh':'相机与身位','tags':'''from_above from_below from_side from_behind from_outside straight-on pov point_of_view facing_viewer facing_away facing_another looking_at_viewer looking_at_another looking_back looking_to_the_side looking_up looking_down looking_forward three-quarter_view profile back_view side_view front_view eye_contact no_eye_contact wide_angle fisheye aerial_view overhead_view high_angle low_angle eye_level over_shoulder rotated upside-down selfie'''.split()},
+ 'camera':{'zh':'相机与身位','tags':'''from_above from_below from_side from_behind from_outside straight-on pov point_of_view facing_viewer facing_away facing_another looking_at_viewer looking_at_another looking_back looking_to_the_side looking_away looking_up looking_down looking_forward three-quarter_view profile back_view side_view front_view eye_contact no_eye_contact wide_angle fisheye aerial_view overhead_view high_angle low_angle eye_level over_shoulder rotated upside-down selfie'''.split()},
 }
 
 
@@ -71,6 +71,11 @@ MAX_TAG_LEN=64
 # 道具/玩偶类：doll 在 Danbooru 里多数指「抱着的玩偶」，不是种族，归到物件。
 OBJECTS={'doll':'手持物','stuffed_toy':'手持物','plushie':'手持物','pillow':'手持物'}
 
+# 个别词的语义纠正（上游把 body_horror / string_of_fate 塞进了 handwear 类）。
+MANUAL_OVERRIDE={
+ 'body_horror':('style','画风'),
+ 'string_of_fate':('accessories','手持物'),
+}
 # 子分组合并：上游 taxonomy 把不少词塞进 1~11 条的空壳子分组（手套里甚至混进了
 # body_horror、string_of_fate 这类完全无关的词），这里把空壳并进语义最近的兄弟组。
 SUB_MERGE={
@@ -84,7 +89,7 @@ SUB_MERGE={
 }
 
 # User-facing 12 semantic mains. R18 is NOT a semantic partition.
-MAIN_ORDER=['starter','people','appearance','hair','clothing','accessories','action','expression','gaze','camera','scene','light','style']
+MAIN_ORDER=['starter','people','appearance','hair','clothing','accessories','action','expression','camera','scene','light','style']
 MAIN_META={
  'starter':{'zh':'起手式','en':['starter','skeleton','boilerplate'],'cn':['起手式','骨架词','常用词','起手']},
  'people':{'zh':'人物/角色','en':['people','character','characters'],'cn':['人物','角色','角色名']},
@@ -135,7 +140,7 @@ TOP_GROUPS={
  'style':('画风',['style','camera']),
  'scene':('背景',['scene','light']),
  'action':('动作',['action']),
- 'expression':('表情',['expression','gaze']),
+ 'expression':('表情',['expression']),
  'appearance':('外貌',['appearance','hair']),
 }
 TOP_ORDER=['starter','people','clothing','style','scene','action','expression','appearance']
@@ -247,6 +252,8 @@ class Catalog:
    elif r['category']==4:
     # 10.4 万动漫角色：语义仍属 people，但默认不进分类浏览，只保留搜索。
     r['browse']=False;r['browse_reason']='character'
+   _ov=MANUAL_OVERRIDE.get(name)
+   if _ov:main,sub=_ov
    _m=SUB_MERGE.get((main,sub))
    if _m:sub=_m
    r['main']=main;r['sub']=sub;r['taxonomy_basis']=prov
