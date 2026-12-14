@@ -225,7 +225,7 @@ class Catalog:
     r['browse']=True;r['is_kaomoji']=True
    elif name in IDENTITY:
     main,sub,prov='people',IDENTITY[name],'curated identity vocabulary'
-    r['is_curated']=True
+    r['is_curated']=True;r['browse']=True
     # 人工词表里的中性描述词（muscular / curvy / mature_female / elf …）常被上游打上
     # nsfw=1，导致默认被黑名单隐藏。这里只对明确不带成人词法的词放行。
     if not ADULT.search(name) and not YOUTH.search(name):
